@@ -519,6 +519,10 @@ const PT_BACKEND_URL = "https://script.google.com/macros/s/AKfycbwKKBSEEXmCFI70s
 // 2) Your existing Tool PM Tracker backend. Machines & dies are READ from here (never written).
 const TOOL_BACKEND_URL = "https://script.google.com/macros/s/AKfycbwJ4mCkKguQ2dhB0omm5m4QFdm3vtji82jC_YCmhY_mZKVXLkwZAteEhDn_kuUmUPrDZQ/exec";
 
+// 3) Web address of the Tool PM Tracker app itself (the page you open to see die history & maintenance),
+//    e.g. "https://yourname.github.io/pm-tracker/". Leave "" and set it later in More -> Settings.
+const PM_APP_URL = "";
+
 /* ===================================================================================== */
 const PREVIEW = false;          // true only in the hosted preview build (sample data, no server)
 const APP_VER = "1.3";
@@ -593,7 +597,7 @@ const SYNC = { state:"idle", msg:"", lastOk:0, busy:false, again:false, timer:nu
 
 function urls(){
   const o = lsGet("pt-urls", {}) || {};
-  return { pt: (o.pt || PT_BACKEND_URL || "").trim(), tool: (o.tool != null && o.tool !== "" ? o.tool : TOOL_BACKEND_URL || "").trim() };
+  return { pt: (o.pt || PT_BACKEND_URL || "").trim(), tool: (o.tool != null && o.tool !== "" ? o.tool : TOOL_BACKEND_URL || "").trim(), app: (o.app || PM_APP_URL || "").trim() };
 }
 function computeMode(){
   if (PREVIEW) return "preview";
@@ -3427,6 +3431,7 @@ const MORE_ITEMS = [
   {p:"parts", t:"Parts & routes", hi:"पार्ट व प्रक्रिया क्रम", ic:"part"},
   {p:"parties", t:"Customers & suppliers", hi:"ग्राहक व सप्लायर", ic:"users"},
   {p:"machines", t:"Machines & dies", hi:"PM Tracker से", ic:"machine"},
+  {p:"pmapp", t:"Tool PM Tracker", hi:"डाई हिस्ट्री व मेंटेनेंस", ic:"machine"},
   {p:"log", t:"Activity log", hi:"सभी एंट्री", ic:"log"},
   {p:"export", t:"Export to Excel", hi:"CSV डाउनलोड", ic:"export"},
   {p:"settings", t:"Settings & connection", hi:"सेटिंग", ic:"plug"},
@@ -3435,12 +3440,12 @@ const MORE_ITEMS = [
 ];
 function viewMore(){
   const S = STATE;
-  const sub = {parts:S.comps.size + " parts", parties:S.parties.size + " parties", machines:machines().length + " machines · " + dies().length + " dies", log:S.log.length + " entries", export:"entry log, stock, WIP, dispatch", settings:MODE === "online" ? "Connected" : MODE === "local" ? "Not connected" : "Sample data", guide:"5 minutes, one time", users:"add people, reset passwords"};
+  const sub = {parts:S.comps.size + " parts", parties:S.parties.size + " parties", machines:machines().length + " machines · " + dies().length + " dies", log:S.log.length + " entries", export:"entry log, stock, WIP, dispatch", settings:MODE === "online" ? "Connected" : MODE === "local" ? "Not connected" : "Sample data", guide:"5 minutes, one time", users:"add people, reset passwords", pmapp:"die history, PM & breakdowns"};
   return '<div class="panel" style="padding:4px 12px">' + MORE_ITEMS.filter(m => m.p !== "users" || isAdmin()).map(m => '<button class="lrow" data-act="more" data-p="' + m.p + '" type="button"><span class="l-ico">' + ic(m.ic) + '</span><span class="l-main"><span class="l-t" style="display:block">' + m.t + ' <span class="hi" style="font-size:12px">' + m.hi + '</span></span><span class="l-s" style="display:block">' + esc(sub[m.p] || "") + '</span></span>' + ic("chev", "faint") + '</button>').join("") + '</div>' +
     '<div class="hint" style="text-align:center">Production Tracker v' + APP_VER + ' · ' + esc(userName() || "name not set") + (me() ? " (" + esc(me().id) + ")" : "") + ' · ' + esc(deviceId()) + '</div>';
 }
 function openMore(p){
-  ({parts:pageParts, parties:pageParties, machines:pageMachines, log:pageLog, export:pageExport, settings:pageSettings, guide:pageGuide, users:pageUsers}[p] || pageSettings)();
+  ({parts:pageParts, parties:pageParties, machines:pageMachines, pmapp:pagePmApp, log:pageLog, export:pageExport, settings:pageSettings, guide:pageGuide, users:pageUsers}[p] || pageSettings)();
 }
 
 /* ---------- Parts ---------- */
@@ -3620,11 +3625,35 @@ async function copySchedule(){
   toast("Copied " + todo.length + " lines", "ok"); render();
 }
 
+/* ---------- Tool PM Tracker (opens the PM Tracker app inside the dashboard) ---------- */
+function pmAppUrl(){
+  let u = urls().app;
+  if (!u) return "";
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  return u;
+}
+function pagePmApp(){
+  const u = pmAppUrl();
+  if (!u){
+    pageSheet({title:"Tool PM Tracker", hi:"डाई हिस्ट्री व मेंटेनेंस", render:() => '<div class="panel"><div class="prose">The link to your Tool PM Tracker is not set yet.<br>Paste the address of the PM Tracker page in <b>More → Settings → Tool PM Tracker → PM Tracker app link</b>.</div><button class="btn btn-primary" style="margin-top:10px" data-act="more" data-p="settings" type="button">' + ic("plug") + 'Open Settings</button></div>'});
+    return;
+  }
+  const el = openSheet({title:"Tool PM Tracker", hi:"डाई हिस्ट्री व मेंटेनेंस", cls:"wide", foot:false,
+    headR:'<a class="btn btn-sm" href="' + esc(u) + '" target="_blank" rel="noopener" style="text-decoration:none">Open in new tab ↗</a>',
+    body:'<div class="hint" id="pmFrameMsg" style="margin:0;padding:10px 14px">Loading PM Tracker… If it stays blank, use “Open in new tab”.</div>' +
+      '<iframe id="pmFrame" title="Tool PM Tracker" src="' + esc(u) + '" style="border:0;width:100%;flex:1;min-height:0;background:#15181c" allow="camera; clipboard-write" referrerpolicy="no-referrer"></iframe>'});
+  const b = $(".sh-b", el);
+  b.style.cssText = "padding:0;display:flex;flex-direction:column;overflow:hidden";
+  const fr = $("#pmFrame", el), msg = $("#pmFrameMsg", el);
+  fr.addEventListener("load", () => { if (msg) msg.remove(); });
+  setTimeout(() => { if (msg && msg.isConnected) msg.innerHTML = 'Still loading… If nothing appears, this link may not allow being shown inside the app — use <b>Open in new tab</b>.'; }, 8000);
+}
+
 /* ---------- Machines & dies (read-only from PM Tracker) ---------- */
 function pageMachines(){
   pageSheet({title:"Machines & dies", hi:"Tool PM Tracker से (केवल पढ़ना)", cls:"wide", render:() => {
     const S = STATE;
-    let h = '<div class="row wrap" style="justify-content:space-between;margin-bottom:12px"><div class="hint" style="margin:0">' + (isDemo() ? "Sample machines & dies" : TOOLS.ts ? "Read from PM Tracker " + ago(TOOLS.ts) : "Not loaded yet") + (TOOLS.err && !isDemo() ? ' · <span style="color:#f08a7c">' + esc(TOOLS.err) + '</span>' : "") + '</div><button class="btn btn-sm" data-act="tools-refresh" type="button">' + ic("sync") + 'Refresh</button></div>';
+    let h = '<div class="row wrap" style="justify-content:space-between;margin-bottom:12px"><div class="hint" style="margin:0">' + (isDemo() ? "Sample machines & dies" : TOOLS.ts ? "Read from PM Tracker " + ago(TOOLS.ts) : "Not loaded yet") + (TOOLS.err && !isDemo() ? ' · <span style="color:#f08a7c">' + esc(TOOLS.err) + '</span>' : "") + '</div><span class="row" style="gap:6px"><button class="btn btn-sm" data-act="more" data-p="pmapp" type="button">' + ic("machine") + 'Open PM Tracker</button><button class="btn btn-sm" data-act="tools-refresh" type="button">' + ic("sync") + 'Refresh</button></span></div>';
     h += '<div class="sec-h">Machines · मशीनें</div><div class="panel" style="padding:4px 12px">' + machineList(S) + '</div>';
     const ds = dies();
     const used = new Map(); for (const c of S.comps.values()) for (const r of (c.route || [])) if (r.die) used.set(String(r.die), c.partNo + " · " + r.op);
@@ -3794,6 +3823,7 @@ function pageSettings(){
         (MODE === "online" ? '<div class="hint" style="margin-top:10px">Last sync ' + (SYNC.lastOk ? fmtDT(SYNC.lastOk) : "—") + ' · ' + DB.events.length + ' entries on server' + (pend ? " · " + pend + " waiting" : "") + (SYNC.msg ? '<br><span style="color:#f08a7c">' + esc(SYNC.msg) + '</span>' : "") + '</div><div class="row wrap" style="margin-top:8px"><button class="btn btn-sm" data-act="sync" type="button">' + ic("sync") + 'Sync now</button><button class="btn btn-sm btn-ghost" data-act="redownload" type="button">Re-download all</button></div>' : (pend ? '<div class="hint warn">' + pend + ' entries are saved on this device and will upload after you connect.</div>' : "")) + '</div>';
       h += '<div class="panel"><div class="ph"><h2>Tool PM Tracker (machines & dies)<span class="hi">केवल पढ़ना</span></h2>' + (TOOLS.ts && !TOOLS.err ? badge("b-ok", machines().length + " m/c · " + dies().length + " dies") : badge("b-warn", "Not read")) + '</div>' +
         fld("PM Tracker backend URL", "", '<input class="in" id="setTool" value="' + esc(o.tool || "") + '" placeholder="' + esc(TOOL_BACKEND_URL || "…/exec") + '">', {hint:"Leave empty to use the PM Tracker URL built into this file." + (TOOLS.err ? '<br><span style="color:#f08a7c">Last error: ' + esc(TOOLS.err) + '</span>' : "")}) +
+        fld("PM Tracker app link (opens from More → Tool PM Tracker)", "", '<input class="in" id="setPmApp" value="' + esc(o.app || "") + '" placeholder="' + esc(PM_APP_URL || "https://…/pm-tracker/") + '">', {hint:"The web address of the PM Tracker page itself, not the …/exec backend."}) +
         '<div class="row wrap"><button class="btn" data-act="set-tool" type="button">Save & read now</button></div></div>';
     }
     if (!me()) h += '<div class="panel"><div class="ph"><h2>Manager PIN<span class="hi">पिन</span></h2></div><div class="prose">Needed to edit parts & schedule and to cancel entries. Default is 1234 — same as PM Tracker. ' + (STATE.cfg.pin ? "A custom PIN is set." : "<b>Still the default.</b>") + '</div><button class="btn" style="margin-top:8px" data-act="set-pin" type="button">' + ic("lock") + 'Change PIN</button></div>';
@@ -3980,7 +4010,7 @@ const ACT = {
   "set-name":() => { const v = (($("#setName") || {}).value || "").trim(); if (!v) return toast("Enter your name", "bad"); lsSet("pt-user", v); toast("Saved — entries will show “" + v + "”", "ok"); render(); },
   "set-pt":() => setPtUrl(),
   "test-pt":() => testUrl((($("#setPt") || {}).value || "").trim() || urls().pt),
-  "set-tool":async () => { const o = lsGet("pt-urls", {}) || {}; o.tool = (($("#setTool") || {}).value || "").trim(); lsSet("pt-urls", o); TOOLS.ts = 0; TOOLS.list = []; lsDel("pt-tools"); await loadTools(true); toast(TOOLS.err ? "Could not read PM Tracker: " + TOOLS.err : "Read " + machines().length + " machines, " + dies().length + " dies", TOOLS.err ? "bad" : "ok"); render(); },
+  "set-tool":async () => { const o = lsGet("pt-urls", {}) || {}; o.tool = (($("#setTool") || {}).value || "").trim(); o.app = (($("#setPmApp") || {}).value || "").trim(); lsSet("pt-urls", o); TOOLS.ts = 0; TOOLS.list = []; lsDel("pt-tools"); await loadTools(true); toast(TOOLS.err ? "Could not read PM Tracker: " + TOOLS.err : "Read " + machines().length + " machines, " + dies().length + " dies", TOOLS.err ? "bad" : "ok"); render(); },
   "set-pin":() => changePin(),
   "logout":() => doLogout(false),
   "logout-now":() => { if (token()) ptCall("logout", {}).catch(() => {}); clearLogin(); showLogin(); },
